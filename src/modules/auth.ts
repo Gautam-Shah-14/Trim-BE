@@ -15,6 +15,7 @@ import { isValidTimezone } from '../lib/slots.js';
 import { otpEmail } from '../lib/otpMail.js';
 import { generateSecret, otpAuthUrl, verifyTotp, encryptSecret, decryptSecret, generateBackupCodes } from '../lib/totp.js';
 import type { Deps } from '../http/types.js';
+import { verifyTurnstile } from '../lib/turnstile.js';
 
 const CLIENTS = ['customer_app', 'salon_app', 'desktop', 'website'] as const;
 
@@ -126,6 +127,7 @@ const registerSchema = z.strictObject({
   password,
   deviceLabel: optStr(100),
   client: z.enum(CLIENTS).optional(),
+  turnstileToken: z.string().max(2048).optional(),
 });
 
 const ownerSchema = z.strictObject({
@@ -147,6 +149,7 @@ const ownerSchema = z.strictObject({
     timezone: z.string().refine(isValidTimezone, 'unknown IANA timezone').optional(),
     description: optStr(1000),
   }),
+  turnstileToken: z.string().max(2048).optional(),
 });
 
 const loginSchema = z.strictObject({
@@ -172,6 +175,10 @@ export function register(api: Api) {
 
   api.post('/auth/register', { summary: 'Customer sign-up', tag: 'Auth', auth: 'none', body: registerSchema, returns: 'AuthResult', status: 201 }, async (req, res) => {
     const b = parse(registerSchema, req.body);
+    if (config.turnstileSecretKey) {
+      if (!b.turnstileToken) throw E.validation('Bot verification is required', [{ field: 'turnstileToken', issue: 'required' }]);
+      await verifyTurnstile(config.turnstileSecretKey, b.turnstileToken, req.ip);
+    }
     if (!b.phone && !b.email) throw E.validation('Provide a phone or an email', [{ field: 'phone', issue: 'phone or email is required' }]);
     // If email is provided, require a valid email verification token
     if (b.email) {
@@ -196,6 +203,10 @@ export function register(api: Api) {
 
   api.post('/auth/register-owner', { summary: 'Register a salon owner (creates pending salon + 14-day Pro trial)', tag: 'Auth', auth: 'none', body: ownerSchema, returns: 'AuthResult', status: 201 }, async (req, res) => {
     const b = parse(ownerSchema, req.body);
+    if (config.turnstileSecretKey) {
+      if (!b.turnstileToken) throw E.validation('Bot verification is required', [{ field: 'turnstileToken', issue: 'required' }]);
+      await verifyTurnstile(config.turnstileSecretKey, b.turnstileToken, req.ip);
+    }
     // Email verification is mandatory for owners
     const emailValid = await consumeEmailVerificationToken(deps.pool, b.email, b.emailVerificationToken);
     if (!emailValid) throw E.validation('Email verification token is invalid or expired', [{ field: 'emailVerificationToken', issue: 'invalid or expired' }]);
@@ -500,17 +511,8 @@ function registerMfaEndpoints(api: Api) {
     // Store encrypted secret (not yet enabled)
     await deps.pool.query('UPDATE users SET mfa_secret_encrypted = $2, updated_at = now() WHERE id = $1', [userId, encrypted]);
 
-    // Generate QR code as data URL
-    let qrDataUrl = '';
-    try {
-      const QRCode = await import('qrcode');
-      qrDataUrl = await QRCode.toString(url, { type: 'svg' });
-      qrDataUrl = `data:image/svg+xml;base64,${Buffer.from(qrDataUrl).toString('base64')}`;
-    } catch {
-      // QR generation failed, client can use the secret manually
-    }
-
-    send(res, { secret, otpAuthUrl: url, qrDataUrl });
+    res.set('Cache-Control', 'no-store');
+    send(res, { secret, otpAuthUrl: url });
   });
 
   const verifySetupSchema = z.strictObject({ code: z.string().regex(/^\d{6}$/, 'must be a 6-digit code') });

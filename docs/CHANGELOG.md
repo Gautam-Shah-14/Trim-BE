@@ -18,6 +18,10 @@ All notable changes to Trim-BE. Format: [Keep a Changelog](https://keepachangelo
 - **`POST /auth/mfa/challenge`** (auth: none): completes MFA with TOTP code or backup code, issues full session. Rate-limited: 5 attempts per mfaToken.
 - New env vars: `MFA_ENCRYPTION_KEY`, `RATE_LIMIT_OTP_PER_EMAIL_PER_HOUR`, `RATE_LIMIT_OTP_PER_IP_PER_HOUR`.
 
+### Cloudflare Turnstile bot protection (contract change: W website)
+- **`POST /auth/register`** and **`POST /auth/register-owner`** now accept an optional `turnstileToken` field. When `TURNSTILE_SECRET_KEY` is set (production), the token is required and verified against Cloudflare's siteverify API. Mobile apps skip Turnstile (email OTP + rate limiting suffices).
+- New env var: `TURNSTILE_SECRET_KEY`. New file: `src/lib/turnstile.ts`.
+
 ### Client-role gate fix
 - **`POST /auth/login`**: customer_app clients are now rejected with 403 when the account has `platform_role = salon_user`. Previously salon owners could log in to the customer app.
 

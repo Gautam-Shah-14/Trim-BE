@@ -75,6 +75,7 @@ const envSchema = z.object({
   MFA_ENCRYPTION_KEY: z.string().default('').refine((v) => v === '' || /^[0-9a-f]{64}$/i.test(v), 'MFA_ENCRYPTION_KEY must be 64 hex characters (32 bytes) when set'),
   RATE_LIMIT_OTP_PER_EMAIL_PER_HOUR: z.coerce.number().int().min(1).default(5),
   RATE_LIMIT_OTP_PER_IP_PER_HOUR: z.coerce.number().int().min(1).default(20),
+  TURNSTILE_SECRET_KEY: z.string().default(''),
 });
 
 export interface Config {
@@ -116,6 +117,7 @@ export interface Config {
   mail: { enabled: boolean; missing: string[]; host: string; port: number; secure: boolean; user: string; pass: string; from: string; waitlistNotifyTo: string };
   /** AES-256-GCM key (64 hex chars) for encrypting MFA TOTP secrets. Empty = MFA setup disabled. */
   mfaEncryptionKey: string;
+  turnstileSecretKey: string;
 }
 
 export class ConfigError extends Error {}
@@ -189,6 +191,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     argon2MemoryKib: e.ARGON2_MEMORY_KIB,
     waitlistOpen: e.WAITLIST_OPEN,
     mfaEncryptionKey: e.MFA_ENCRYPTION_KEY,
+    turnstileSecretKey: e.TURNSTILE_SECRET_KEY,
     mail: (() => {
       const missing = (['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM'] as const).filter((k) => !e[k]);
       return {

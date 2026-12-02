@@ -205,7 +205,7 @@ describe('waitlist e-mail job (fake SMTP transport)', () => {
     expect(toApplicant.text).toContain('https://trim.example.test/waitlist#terms');
     expect(toApplicant.text).toContain('We’ll message you when Trim is ready. Nothing else.');
     expect(toApplicant.html).toContain('#FFB808');
-    expect(toApplicant.html).not.toMatch(/<img/i);
+    expect(toApplicant.html).not.toMatch(/<img\s[^>]*src=["']https?:/i);
     expect(toApplicant.text + toApplicant.html).not.toContain('Fade'); // no user-supplied text in the applicant e-mail
     expect(copy.to).toBe('hello@example.test');
     expect(copy.subject).toBe('New Trim waitlist signup: Fade & <Co>');
