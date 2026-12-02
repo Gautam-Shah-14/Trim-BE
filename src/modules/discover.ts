@@ -163,6 +163,43 @@ export function register(api: Api) {
     sendCached(req, res, { data: items.map((x: any) => ({ id: x.id, rating: x.rating, comment: x.comment, customerName: x.first_name, replyText: x.reply_text, replyAt: x.reply_at, createdAt: x.created_at })), meta: { limit: q.limit, nextCursor } }, { maxAge: 30, swr: 60 });
   });
 
+  api.get('/discover/salons/:salonId/live-status', { summary: 'Live queue count and next free slot', tag: 'Discover', auth: 'none', returns: 'LiveStatus', note: 'Anonymous queue info for today. Poll at most once per 5 minutes.' }, async (req, res) => {
+    const salonId = parse(uuid, req.params['salonId']);
+    const sv = await deps.cache.version(`salon:${salonId}`);
+    const key = `live:${salonId}:v${sv}`;
+    const body = await deps.cache.getOrLoad(key, 300, async () => {
+      const s = await deps.pool.query(
+        `SELECT s.id, s.timezone FROM salons s JOIN subscriptions sub ON sub.salon_id = s.id WHERE s.id = $1 AND s.status = 'approved' AND ${DISCOVERABLE_SQL}`,
+        [salonId],
+      );
+      if (!s.rows[0]) throw E.notFound('Salon');
+      const tz = s.rows[0].timezone || 'Asia/Kolkata';
+      const today = localDateOf(Date.now(), tz);
+      const q = await deps.pool.query(
+        `SELECT count(*)::int AS queue_count FROM bookings WHERE salon_id = $1 AND date = $2 AND status IN ('confirmed','checked_in','held')`,
+        [salonId, today],
+      );
+      const nextSlot = await deps.pool.query(
+        `SELECT min(starts_at) AS next_free FROM generate_series(
+           (now() AT TIME ZONE $2)::time, '23:45'::time, interval '15 minutes'
+         ) AS t(slot)
+         CROSS JOIN LATERAL (SELECT 1) x
+         WHERE NOT EXISTS (
+           SELECT 1 FROM bookings b WHERE b.salon_id = $1 AND b.date = $3
+             AND b.status IN ('confirmed','checked_in','held')
+             AND t.slot >= b.starts_at::time AND t.slot < b.ends_at::time
+         )`,
+        [salonId, tz, today],
+      );
+      return { data: {
+        queueCount: q.rows[0]?.queue_count ?? 0,
+        nextFreeSlot: nextSlot.rows[0]?.next_free ?? null,
+        updatedAt: new Date().toISOString(),
+      } };
+    });
+    sendCached(req, res, body, { maxAge: 300, swr: 60 });
+  });
+
   api.get('/salons/:salonId/availability', { summary: 'Bookable slots for services on a date', tag: 'Discover', auth: 'none', query: availabilityQuery, returns: 'Availability', note: 'Slots are on a 15-minute grid in the salon timezone; duration = sum(duration x staff speed rounded up to 5 min) + buffers. Advisory: the hold decides. Do not poll faster than every 10 s.' }, async (req, res) => {
     const salonId = parse(uuid, req.params['salonId']);
     const q = parse(availabilityQuery, req.query);

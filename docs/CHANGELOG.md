@@ -4,6 +4,9 @@ All notable changes to Trim-BE. Format: [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+### Live queue status endpoint (contract change: C customer app)
+- **`GET /discover/salons/:salonId/live-status`**: returns `{queueCount, nextFreeSlot, updatedAt}` — anonymous queue info for today. Cached 5 minutes server-side. No auth required.
+
 ### Email verification OTP system (contract change: C customer app, S salon app, W website, D desktop)
 - **`POST /auth/send-otp`**: generates a 6-digit OTP, stores SHA-256 hash in `email_otps` table (5 min expiry, max 5 active per email), sends via Brevo SMTP. Rate-limited: 5/email/hour, 20/IP/hour.
 - **`POST /auth/verify-otp`**: validates OTP, returns a one-time `emailVerificationToken` (15 min expiry) for use in registration.

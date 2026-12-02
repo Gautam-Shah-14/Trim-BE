@@ -128,6 +128,7 @@ POST `/media` (`{kind, mime, dataBase64, salonId?}`, ≤200 KB decoded, validate
 | GET | /discover/salons | `?lat&lng&radiusKm&q&category&minRating&sort=distance|rating&limit&cursor` — only `approved` + subscription active/trialing/past_due |
 | GET | /discover/salons/:salonId | profile, hours, services (active), staff (bookable) with their service ids, rating, review count |
 | GET | /discover/salons/:salonId/reviews | paged |
+| GET | /discover/salons/:salonId/live-status | `{queueCount, nextFreeSlot, updatedAt}` — anonymous queue info for today, cached 5 min, poll at most once per 5 min |
 | GET | /salons/:salonId/availability | `?serviceIds=a,b&staffId?&date=YYYY-MM-DD` → `{slots:[{staffId, startsAt, endsAt}]}` computed from staff free gaps, total duration = Σ(duration×staff.speed_multiplier, rounded up to 5 min)+buffer, salon timezone aware, excludes held/confirmed times |
 | POST | /bookings/hold | `{salonId, staffId, serviceIds[], startsAt}` + Idempotency-Key → `held` booking, `holdExpiresAt` (409 `SLOT_TAKEN` on exclusion violation) |
 | POST | /bookings/:id/confirm | holds → `confirmed`, generates `qrToken` (see QR) ; 409 `HOLD_EXPIRED` |

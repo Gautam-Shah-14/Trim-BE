@@ -4998,6 +4998,55 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
       security: []
+  /discover/salons/{salonId}/live-status:
+    get:
+      tags:
+        - Discover
+      summary: Live queue count and next free slot
+      description: Anonymous queue info for today. Poll at most once per 5 minutes.
+      operationId: get_discover_salons_salonId_live_status
+      parameters:
+        - name: salonId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      queueCount:
+                        type: integer
+                        description: Number of active bookings today (confirmed/checked-in/held)
+                      nextFreeSlot:
+                        type: string
+                        format: time
+                        nullable: true
+                        description: "Earliest free 15-min slot after now, or null if none"
+                      updatedAt:
+                        type: string
+                        format: date-time
+                    required:
+                      - queueCount
+                      - nextFreeSlot
+                      - updatedAt
+                required:
+                  - data
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+      security: []
   /salons/{salonId}/availability:
     get:
       tags:
