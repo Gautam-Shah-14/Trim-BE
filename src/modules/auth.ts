@@ -149,6 +149,7 @@ const ownerSchema = z.strictObject({
     timezone: z.string().refine(isValidTimezone, 'unknown IANA timezone').optional(),
     description: optStr(1000),
   }),
+  client: z.enum(CLIENTS).optional(),
   turnstileToken: z.string().max(2048).optional(),
 });
 
