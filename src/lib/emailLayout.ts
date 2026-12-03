@@ -30,7 +30,8 @@ export function layout(bodyHtml: string, opts?: LayoutOptions): string {
 <body style="margin:0;padding:0;background:#F6F4EF;font-family:Arial,Helvetica,sans-serif;color:${INK};">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F6F4EF;padding:24px 12px;"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#FFFFFF;border-radius:12px;overflow:hidden;">
-<tr><td style="background:${AMBER};padding:20px 24px;text-align:center;"><img src="data:image/png;base64,${TRIM_LOGO_B64}" alt="Trim" height="40" style="height:40px;width:auto;display:inline-block;"/></td></tr>
+<tr><td style="padding:20px 24px;text-align:center;"><img src="data:image/png;base64,${TRIM_LOGO_B64}" alt="Trim" height="40" style="height:40px;width:auto;display:inline-block;"/></td></tr>
+<tr><td style="background:${AMBER};height:4px;font-size:0;line-height:0;">&nbsp;</td></tr>
 <tr><td style="padding:24px;font-size:16px;line-height:1.5;color:${INK};">${bodyHtml}</td></tr>
 <tr><td style="padding:16px 24px;border-top:1px solid #EEE;font-size:12px;line-height:1.5;color:#666;text-align:center;"><img src="data:image/png;base64,${TB_PIN_B64}" alt="TokenBurners" width="20" height="20" style="width:20px;height:20px;vertical-align:middle;margin-right:4px;"/><span style="vertical-align:middle;">A TokenBurners product</span><br><span style="color:#999;">Trim by TokenBurners</span><br><a href="${escapeHtml(PRIVACY_POLICY_URL)}" style="color:#666;">Privacy policy</a>${unsubLine}</td></tr>
 </table></td></tr></table>

@@ -175,7 +175,8 @@ export function register(api: Api) {
 
   api.post('/auth/register', { summary: 'Customer sign-up', tag: 'Auth', auth: 'none', body: registerSchema, returns: 'AuthResult', status: 201 }, async (req, res) => {
     const b = parse(registerSchema, req.body);
-    if (config.turnstileSecretKey) {
+    const isNativeApp = b.client === 'customer_app' || b.client === 'salon_app';
+    if (config.turnstileSecretKey && !isNativeApp) {
       if (!b.turnstileToken) throw E.validation('Bot verification is required', [{ field: 'turnstileToken', issue: 'required' }]);
       await verifyTurnstile(config.turnstileSecretKey, b.turnstileToken, req.ip);
     }
@@ -203,7 +204,8 @@ export function register(api: Api) {
 
   api.post('/auth/register-owner', { summary: 'Register a salon owner (creates pending salon + 14-day Pro trial)', tag: 'Auth', auth: 'none', body: ownerSchema, returns: 'AuthResult', status: 201 }, async (req, res) => {
     const b = parse(ownerSchema, req.body);
-    if (config.turnstileSecretKey) {
+    const isNativeApp = b.client === 'customer_app' || b.client === 'salon_app';
+    if (config.turnstileSecretKey && !isNativeApp) {
       if (!b.turnstileToken) throw E.validation('Bot verification is required', [{ field: 'turnstileToken', issue: 'required' }]);
       await verifyTurnstile(config.turnstileSecretKey, b.turnstileToken, req.ip);
     }
