@@ -45,20 +45,69 @@ export function register(api: Api) {
     send(res, { ok: true });
   });
 
-  api.delete('/me', { summary: 'Delete (anonymise) a customer account', tag: 'Profile', auth: 'customer' }, async (req, res) => {
+  api.get('/me/data', { summary: 'Export my personal data (DPDP access right)', tag: 'Profile', auth: 'user' }, async (req, res) => {
+    const id = req.auth!.userId;
+    const q = (sql: string) => deps.pool.query(sql, [id]).then((r) => r.rows);
+    const [u, bookings, reviews, invoices, tokens] = await Promise.all([
+      q('SELECT full_name, phone_e164, email, created_at FROM users WHERE id = $1'),
+      q(`SELECT s.name AS salon_name, b.starts_at, b.status,
+                COALESCE((SELECT array_agg(bi.name_snapshot ORDER BY bi.position) FROM booking_items bi WHERE bi.booking_id = b.id), '{}') AS services
+           FROM bookings b JOIN salons s ON s.id = b.salon_id
+          WHERE b.customer_id = $1 AND b.created_at > now() - interval '2 years' ORDER BY b.starts_at DESC`),
+      q(`SELECT s.name AS salon_name, r.rating, r.comment, r.created_at FROM reviews r JOIN salons s ON s.id = r.salon_id
+          WHERE r.customer_id = $1 AND r.created_at > now() - interval '2 years' ORDER BY r.created_at DESC`),
+      q(`SELECT s.name AS salon_name, i.total_paise, i.created_at FROM invoices i JOIN bookings b ON b.id = i.booking_id JOIN salons s ON s.id = i.salon_id
+          WHERE b.customer_id = $1 AND i.created_at > now() - interval '2 years' ORDER BY i.created_at DESC`),
+      q('SELECT platform, created_at FROM device_tokens WHERE user_id = $1'),
+    ]);
+    const user = u[0];
+    send(res, {
+      user: { fullName: user.full_name, phone: user.phone_e164, email: user.email, createdAt: user.created_at },
+      bookings: bookings.map((b) => ({ salonName: b.salon_name, startsAt: b.starts_at, services: b.services, status: b.status })),
+      reviews: reviews.map((r) => ({ salonName: r.salon_name, rating: r.rating, comment: r.comment, createdAt: r.created_at })),
+      invoices: invoices.map((i) => ({ salonName: i.salon_name, totalPaise: i.total_paise, createdAt: i.created_at })),
+      memberships: await loadMemberships(deps.pool, id),
+      deviceTokens: tokens.map((t) => ({ platform: t.platform, createdAt: t.created_at })),
+      exportedAt: new Date().toISOString(),
+    });
+  });
+
+  api.delete('/me', { summary: 'Delete (anonymise) my account: customer, salon owner or staff', tag: 'Profile', auth: 'user' }, async (req, res) => {
     const id = req.auth!.userId;
     const randomHash = await deps.hasher.hash(`deleted-${id}-${Date.now()}`);
     await withTx(deps.pool, async (c) => {
+      const role = (await c.query<{ platform_role: string }>('SELECT platform_role FROM users WHERE id = $1 FOR UPDATE', [id])).rows[0]?.platform_role;
+      if (role === 'salon_user') {
+        // Lock the salon rows (ordered) so concurrent owner deletions of one salon serialise, then require another active owner.
+        const mine = await c.query<{ salon_id: string }>(
+          `SELECT DISTINCT st.salon_id FROM salon_staff st JOIN salon_roles r ON r.id = st.role_id
+            WHERE st.user_id = $1 AND st.is_active AND r.name = 'owner' AND r.is_system ORDER BY st.salon_id`,
+          [id],
+        );
+        await c.query('SELECT 1 FROM salons WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE', [mine.rows.map((m) => m.salon_id)]);
+        for (const m of mine.rows) {
+          const other = await c.query(
+            `SELECT 1 FROM salon_staff st JOIN salon_roles r ON r.id = st.role_id
+              WHERE st.salon_id = $1 AND st.is_active AND r.name = 'owner' AND r.is_system AND st.user_id <> $2 LIMIT 1`,
+            [m.salon_id, id],
+          );
+          if (!other.rowCount) throw E.conflict('Transfer ownership or close the salon before deleting your account.', 'SOLE_OWNER');
+        }
+        // salon_staff rows are referenced by bookings, so deactivate and anonymise instead of deleting.
+        await c.query("UPDATE salon_staff SET is_active = false, is_bookable = false, display_name = 'Deleted user', photo_media_id = NULL WHERE user_id = $1", [id]);
+      }
       await c.query(
         `UPDATE users SET full_name = 'Deleted user', phone_e164 = NULL, email = $2, password_hash = $3, avatar_media_id = NULL,
                 is_active = false, updated_at = now() WHERE id = $1`,
         [id, `deleted+${id}@trim.invalid`, randomHash],
       );
-      await c.query("UPDATE bookings SET customer_name = 'Deleted user', customer_phone = NULL WHERE customer_id = $1", [id]);
-      await c.query("UPDATE bookings SET status = 'cancelled', cancelled_reason = 'account deleted', version = version + 1, updated_at = now() WHERE customer_id = $1 AND status IN ('held','confirmed') AND starts_at > now()", [id]);
-      await c.query("UPDATE reviews SET comment = NULL WHERE customer_id = $1", [id]);
+      if (role === 'customer') {
+        await c.query("UPDATE bookings SET customer_name = 'Deleted user', customer_phone = NULL WHERE customer_id = $1", [id]);
+        await c.query("UPDATE bookings SET status = 'cancelled', cancelled_reason = 'account deleted', version = version + 1, updated_at = now() WHERE customer_id = $1 AND status IN ('held','confirmed') AND starts_at > now()", [id]);
+        await c.query("UPDATE reviews SET comment = NULL WHERE customer_id = $1", [id]);
+      }
       await c.query('DELETE FROM device_tokens WHERE user_id = $1', [id]);
-      await c.query('DELETE FROM media WHERE owner_user_id = $1 AND kind = \'avatar\'', [id]);
+      await c.query("DELETE FROM media WHERE owner_user_id = $1 AND kind = 'avatar'", [id]);
       await c.query('UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [id]);
     });
     bumpUser(res, id);

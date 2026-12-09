@@ -4614,7 +4614,7 @@ paths:
     delete:
       tags:
         - Profile
-      summary: Delete (anonymise) a customer account
+      summary: "Delete (anonymise) my account: customer, salon owner or staff"
       operationId: delete_me
       parameters: []
       responses:
@@ -4627,6 +4627,34 @@ paths:
                 properties:
                   data:
                     $ref: "#/components/schemas/Ok"
+                  meta:
+                    type: object
+                    description: "Pagination: limit, nextCursor"
+                required:
+                  - data
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /me/data:
+    get:
+      tags:
+        - Profile
+      summary: Export my personal data (DPDP access right)
+      operationId: get_me_data
+      parameters: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
                   meta:
                     type: object
                     description: "Pagination: limit, nextCursor"

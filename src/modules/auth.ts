@@ -128,6 +128,7 @@ const registerSchema = z.strictObject({
   deviceLabel: optStr(100),
   client: z.enum(CLIENTS).optional(),
   turnstileToken: z.string().max(2048).optional(),
+  acceptTerms: z.literal(true).optional(),
 });
 
 const ownerSchema = z.strictObject({
@@ -177,6 +178,7 @@ export function register(api: Api) {
   api.post('/auth/register', { summary: 'Customer sign-up', tag: 'Auth', auth: 'none', body: registerSchema, returns: 'AuthResult', status: 201 }, async (req, res) => {
     const b = parse(registerSchema, req.body);
     const isNativeApp = b.client === 'customer_app' || b.client === 'salon_app';
+    if (b.client === 'website' && !b.acceptTerms) throw E.validation('You must accept the terms', [{ field: 'acceptTerms', issue: 'required' }]);
     if (config.turnstileSecretKey && !isNativeApp) {
       if (!b.turnstileToken) throw E.validation('Bot verification is required', [{ field: 'turnstileToken', issue: 'required' }]);
       await verifyTurnstile(config.turnstileSecretKey, b.turnstileToken, req.ip);

@@ -101,6 +101,78 @@ describe('auth', () => {
     const u = await ctx.pool.query('SELECT full_name, phone_e164, is_active FROM users WHERE id = $1', [c.userId]);
     expect(u.rows[0]).toMatchObject({ full_name: 'Deleted user', phone_e164: null, is_active: false });
   });
+
+  const addStaff = async (o: Owner, role: string) => {
+    const email = `${role}-${randomUUID()}@example.test`;
+    const r = await call(ctx, 'POST', `/v1/salons/${o.salonId}/staff`, { token: o.token, body: { fullName: role, email, tempPassword: PASSWORD, roleId: o.roleIds[role] } });
+    expect(r.status).toBe(201);
+    const l = await call(ctx, 'POST', '/v1/auth/login', { body: { identifier: email, password: PASSWORD, client: 'salon_app' } });
+    return { token: l.body.data.accessToken as string, userId: l.body.data.user.id as string };
+  };
+
+  it('DELETE /me anonymises a salon owner when another owner exists', async () => {
+    const o = await makeOwner(ctx);
+    await addStaff(o, 'owner');
+    expect((await call(ctx, 'DELETE', '/v1/me', { token: o.token })).status).toBe(200);
+    const u = await ctx.pool.query('SELECT full_name, phone_e164, is_active FROM users WHERE id = $1', [o.userId]);
+    expect(u.rows[0]).toMatchObject({ full_name: 'Deleted user', phone_e164: null, is_active: false });
+    const st = await ctx.pool.query('SELECT is_active FROM salon_staff WHERE user_id = $1', [o.userId]);
+    expect(st.rows.every((r) => r.is_active === false)).toBe(true);
+  });
+
+  it('DELETE /me rejects a sole salon owner with 409 SOLE_OWNER', async () => {
+    const o = await makeOwner(ctx);
+    const res = await call(ctx, 'DELETE', '/v1/me', { token: o.token });
+    expect(res.status).toBe(409);
+    expect(res.body.error.reason).toBe('SOLE_OWNER');
+    expect((await call(ctx, 'GET', '/v1/me', { token: o.token })).status).toBe(200);
+  });
+
+  it('DELETE /me: two owners deleting concurrently, exactly one succeeds', async () => {
+    const o = await makeOwner(ctx);
+    const o2 = await addStaff(o, 'owner');
+    const rs = await Promise.all([call(ctx, 'DELETE', '/v1/me', { token: o.token }), call(ctx, 'DELETE', '/v1/me', { token: o2.token })]);
+    expect(rs.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+
+  it('DELETE /me anonymises salon staff', async () => {
+    const o = await makeOwner(ctx);
+    const sty = await addStaff(o, 'stylist');
+    expect((await call(ctx, 'DELETE', '/v1/me', { token: sty.token })).status).toBe(200);
+    const u = await ctx.pool.query('SELECT full_name, is_active FROM users WHERE id = $1', [sty.userId]);
+    expect(u.rows[0]).toMatchObject({ full_name: 'Deleted user', is_active: false });
+  });
+
+  it('GET /me/data exports customer data', async () => {
+    const c = await makeCustomer(ctx);
+    const res = await call(ctx, 'GET', '/v1/me/data', { token: c.token });
+    expect(res.status).toBe(200);
+    expect(res.body.data.user).toHaveProperty('fullName');
+    expect(res.body.data.user.email).toBe(c.email);
+    expect(res.body.data).toHaveProperty('exportedAt');
+    expect(Array.isArray(res.body.data.bookings)).toBe(true);
+  });
+
+  it('GET /me/data exports owner memberships', async () => {
+    const o = await makeOwner(ctx);
+    const res = await call(ctx, 'GET', '/v1/me/data', { token: o.token });
+    expect(res.status).toBe(200);
+    expect(res.body.data.memberships.length).toBeGreaterThan(0);
+  });
+
+  it('GET /me/data requires auth', async () => {
+    expect((await call(ctx, 'GET', '/v1/me/data')).status).toBe(401);
+  });
+
+  it('POST /auth/register from website requires acceptTerms', async () => {
+    const reg = async (extra: Record<string, unknown>) => {
+      const email = `consent-${randomUUID()}@example.test`;
+      const emailVerificationToken = await makeEmailVerificationToken(ctx, email);
+      return call(ctx, 'POST', '/v1/auth/register', { body: { fullName: 'T', email, password: PASSWORD, emailVerificationToken, client: 'website', ...extra } });
+    };
+    expect((await reg({})).status).toBe(422);
+    expect((await reg({ acceptTerms: true })).status).toBe(201);
+  });
 });
 
 describe('RBAC and roles', () => {

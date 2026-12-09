@@ -4,6 +4,11 @@ All notable changes to Trim-BE. Format: [Keep a Changelog](https://keepachangelo
 
 ## [Unreleased]
 
+### DPDP compliance (contract change: S salon app, W website, C customer app)
+- **`DELETE /me`** now works for salon owners and staff (was customer-only). A sole active owner of any salon gets `409 CONFLICT` with reason `SOLE_OWNER` until ownership is transferred. Staff membership rows are deactivated and anonymised (not deleted: bookings reference them).
+- **`GET /me/data`** (new, any authenticated user): personal data export `{ user, bookings, reviews, invoices, memberships, deviceTokens, exportedAt }`, bookings/reviews/invoices limited to the last 2 years.
+- **`POST /auth/register`** accepts optional `acceptTerms: true`; required (422 otherwise) when `client` is `website`. Native apps and clients that omit `client` are exempt for backwards compatibility.
+
 ### Live queue status endpoint (contract change: C customer app)
 - **`GET /discover/salons/:salonId/live-status`**: returns `{queueCount, nextFreeSlot, updatedAt}` — anonymous queue info for today. Cached 5 minutes server-side. No auth required.
 
@@ -24,6 +29,11 @@ All notable changes to Trim-BE. Format: [Keep a Changelog](https://keepachangelo
 ### Cloudflare Turnstile bot protection (contract change: W website)
 - **`POST /auth/register`** and **`POST /auth/register-owner`** now accept an optional `turnstileToken` field. When `TURNSTILE_SECRET_KEY` is set (production), the token is required and verified against Cloudflare's siteverify API. Mobile apps skip Turnstile (email OTP + rate limiting suffices).
 - New env var: `TURNSTILE_SECRET_KEY`. New file: `src/lib/turnstile.ts`.
+
+### Fixed
+- **Email layout**: switched logo and TokenBurners pin from `data:` URI images to hosted URLs at `trim.tokenburners.co.in/brand/` — Gmail blocks data URIs entirely, so images were broken in all Gmail clients.
+- **Owner registration schema**: added missing `client` field to `ownerSchema` in `auth.ts` — caused TypeScript build failure on Render (`tsc` strict mode) while vitest passed (it strips types).
+- **Turnstile skip for native apps**: `POST /auth/register` and `POST /auth/register-owner` now skip Cloudflare Turnstile verification when `client` is `customer_app` or `salon_app` (native apps can't render the Turnstile widget; email OTP + rate limiting suffices).
 
 ### Client-role gate fix
 - **`POST /auth/login`**: customer_app clients are now rejected with 403 when the account has `platform_role = salon_user`. Previously salon owners could log in to the customer app.
